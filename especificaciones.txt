@@ -1,0 +1,64 @@
+# Sistema de Auditoria de Anotaciones / Plataforma de Auditoria
+
+Este sistema esta hecho para el equipo de Nuevas Tecnologías de La Segunda, con el fin de servir de interfaz para auditar principalmente
+anotaciones cargadas en Label Studio sobre imagenes. El objetvio es que facilite la revision de las anotaciones incorporando filtros y
+etiquetas que sean de utilidad para el usuario.
+
+## Conexion a los datos
+
+La plataforma debe estar diseñada para que, para conectar las imagenes y etiquetas, se deba colocar la ruta donde se encuentra cada una.
+Las etiquetas van a estar en formato label-studio.
+
+De esta forma, se podria tener varios "proyectos" cada uno con un dataset distinto pasandole la ruta.
+
+## Edicion de las etiquetas
+
+Al iniciar la plataforma el sistema debera generar un .csv que permita tener el estado de todas las etiquetas, de forma de no tener que consultar
+las etiquetas origianles de label studio en todo momento sino que el .csv sirva de base. Los campos deberan estar basados en las etiqeutas de 
+label studio, haciendo foco en el nombre de las clases/rectangulos, los bbox, etc.
+
+Al editar una etiqeuta debe ser actualizado el registro correspondiente del .csv, asi tambien como al eliminar o agregar etiquetas.
+
+Resultado: las etiquetas originales de label studio no se tocan, solo se leen para crear el .csv y luego se trabaja sobre él.
+
+## Filtros
+
+El sistema debe tener un conjunto de filtros que permita el filtrado rapido de las imagenes. Entre ellos estaran las distintas clases extraidas
+de las etiquetas, el nivel de confianza (si lo hay), el split al que pertenece (si esta asignado en el .csv). En caso de que las etiquetas del
+label studio sean compuestas (ejemplo cada rectangulo tenga nombre de parte + nivel de danio) se debera poder filtrar por ambas clases al mismo
+tiempo (ejemplo ver paragolpes delantero con daño leve).
+
+### etiquetas
+El sistema contara con una funcionalidad de etiquetas que permitira al usuario definir y marcar una imagen con una etiqueta especifica, con el fin
+de dejar anotaciones para casos particulares o agrupar tipos de imagenes. Se podran definir en cualquier momento nuevas etiquetas, y siempre que se
+este analizando una imagen se ofreceran las etiquetas existentes como opciones para asignarla. Las imagenes pueden convivir sin etiqeutas, no son
+obligatorias.
+
+## Evaluacion rapida
+
+Debera contar con la pestaña de analisis principal, la cual mostrará la imagen completa con sus bbox (si los tuviere) o su clasificacion y
+permitira al usuario editar tanto la clasificacion como los bbox, redimensionando, cambiando las clases, entre otros.
+
+Pero tambien debera contar con una pestaña de analisis rapido o evaluacion rapida la cual sera asi:
+
+1. Para casos en los que haya clasificacion de bbox, mostrara el bbox solo (recortado) y solicitara al usuario que clasifique con los numeros 
+del teclado (1 para sin daño, 2 para daño leve, etc.) y para aceptar/rechazar una imagen debera apretar las flechitas (izquierda rechazar, derecha
+aceptar). Debera poderse deshacer las elecciones por si el usuario se equivoca. Tenes una referencia de esto en "C:\Users\lucas\Documents\La Segunda\Evaluar Analisis\app.py"
+
+2. En caso de que solo sea deteccion (sin clasificacion de las partes) este analisis rapido debe mostrar la imagen completa pero hacer un zoom en la parte
+detectada, permitiendo al usuairo aceptar/rechazar/re asignar con los mismos botones asi no tiene que usar el mouse.
+
+3. En el caso de clasificacionsera igual al punto 1 solo que sin recortar ningun bbox (porque no lo hay)
+
+## Tecnologías
+
+En lo posible utilizar DJANGO para el backend y sqlite de ser necesaria una base de datos. Mantengamonos simples para esta primera version.
+Hacer foco en que la plataforma sea funcional y rapida de ejecutar, sin animaciones ni nada muy visual.
+
+## Pestaña de Overview
+
+Una pestaña de overview debe mostrar informacion sobre el estado de las etiquetas a nivel registro del .csv:
+- Cuantas se auditaron/verificaron
+- Cuantas fueron cambaidas/eliminadas/agregadas
+- Distribucion del dataset sin auditar
+- Distribucion del dataset auditado

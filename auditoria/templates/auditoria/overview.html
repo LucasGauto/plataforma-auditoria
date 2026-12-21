@@ -1,0 +1,129 @@
+{% extends "auditoria/base.html" %}{% load l10n %}
+{% block titulo %}Overview · {{ proyecto.nombre }}{% endblock %}
+{% block contenido %}
+<style>
+/* nivel de daño en gráficos: rampa ordinal azul validada (claro→oscuro = sin daño→fuerte; en oscuro se invierte) */
+:root{--n0:#84b9f3;--n1:#338ced;--n2:#1b64be;--n3:#0e3d7e;--nx:var(--axis)}
+@media (prefers-color-scheme:dark){:root{--n0:#1757ac;--n1:#257de0;--n2:#519ced;--n3:#9dc8f7}}
+.ch{display:grid;grid-template-columns:150px 1fr 120px;align-items:center;gap:4px 10px;font-size:13px}
+.ch .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .val{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.trk{display:flex;gap:2px;height:14px}
+.trk i,.big i{min-width:3px}.trk i{display:block;height:100%}.trk i:first-child{border-radius:4px 0 0 4px}.trk i:last-child{border-radius:0 4px 4px 0}.trk i:only-child{border-radius:4px}
+.trk i:hover{outline:2px solid var(--ink);outline-offset:1px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin:4px 0 10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.big{display:flex;gap:2px;height:22px;margin:6px 0}
+.big i{display:block;height:100%}.big i:first-child{border-radius:6px 0 0 6px}.big i:last-child{border-radius:0 6px 6px 0}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);padding:6px 8px;border-radius:6px;font-size:12px;display:none;z-index:40;white-space:pre-line;line-height:1.4}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media (max-width:1000px){.cols2{grid-template-columns:1fr}}
+</style>
+
+<div class="tiles">
+  <div class="tile"><div class="l">bbox vivos</div><div class="v">{{ r.total }}</div></div>
+  <div class="tile"><div class="l">auditados</div><div class="v">{{ r.auditadas }} <span class="small muted">{{ pct }}%</span></div><div class="bar"><i style="width:{% localize off %}{{ pct }}{% endlocalize %}%"></i></div></div>
+  <div class="tile"><div class="l">sin auditar</div><div class="v">{{ r.sin_auditar }}</div></div>
+  <div class="tile"><div class="l">imágenes</div><div class="v">{{ r.imagenes }}</div><div class="small muted">{{ r.imagenes_auditadas }} auditadas · {{ r.imagenes_eliminadas }} eliminadas</div></div>
+</div>
+
+<section class="card" style="margin-bottom:16px">
+  <h2>Estado de los registros</h2>
+  <div id="gEstados"></div>
+  <p class="small muted" style="margin:4px 0 0">original = sin cambios respecto a LS · editada = parte/nivel/bbox cambiados · agregada = creada acá · eliminada = borrado lógico (no cuenta en vivos).</p>
+</section>
+
+<div class="cols2">
+  <section class="card">
+    <h2>Avance por nivel de daño</h2><div class="small muted">% auditado de cada nivel · total a la derecha</div>
+    <div class="legend"><span><i style="background:var(--acc)"></i>auditado</span><span><i style="background:var(--axis)"></i>sin auditar</span></div>
+    <div id="gAvNivel" class="ch"></div>
+    <h2 style="margin-top:18px">Avance por parte</h2><div class="small muted">% auditado de cada parte · total a la derecha</div>
+    <div class="legend"><span><i style="background:var(--acc)"></i>auditado</span><span><i style="background:var(--axis)"></i>sin auditar</span></div>
+    <div id="gAvParte" class="ch"></div>
+  </section>
+  <section class="card">
+    <h2>Nivel de daño por parte</h2>
+    <div class="small muted">proporción de bbox vivos de cada parte · total a la derecha</div>
+    <div class="legend" id="legNiv"></div>
+    <div id="gComp" class="ch"></div>
+  </section>
+</div>
+
+<details class="card" style="margin-top:16px">
+  <summary><b>Ver tablas</b> <span class="small muted">(mismos datos en números)</span></summary>
+  <div class="row" style="align-items:flex-start;gap:16px;margin-top:10px">
+    <div style="flex:1;min-width:260px">
+      <h3>Estado</h3>
+      <table class="num"><tr><th>estado</th><th>bbox</th></tr>
+        {% for k, v in estados %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% empty %}<tr><td colspan="2" class="muted">—</td></tr>{% endfor %}</table>
+      <h3>Imágenes por split</h3>
+      <table class="num"><tr><th>split</th><th>imágenes</th></tr>
+        {% for k, v in splits %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>
+    </div>
+    <div style="flex:1;min-width:260px">
+      <h3>Por nivel</h3>
+      <table class="num"><tr><th>nivel</th><th>auditado</th><th>sin auditar</th></tr>
+        {% for k, a, s in niveles %}<tr><td>{{ k }}</td><td>{{ a }}</td><td>{{ s }}</td></tr>{% endfor %}</table>
+    </div>
+    <div style="flex:1;min-width:260px">
+      <h3>Por parte</h3>
+      <table class="num"><tr><th>parte</th><th>auditado</th><th>sin auditar</th></tr>
+        {% for k, a, s in partes %}<tr><td>{{ k }}</td><td>{{ a }}</td><td>{{ s }}</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+  <h3>Parte × nivel — auditado</h3>
+  {% include "auditoria/_cruce.html" with t=cruce_aud %}
+  <h3>Parte × nivel — sin auditar</h3>
+  {% include "auditoria/_cruce.html" with t=cruce_sin %}
+</details>
+<div id="tip"></div>
+{{ graf|json_script:"graf" }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const G = JSON.parse(document.getElementById('graf').textContent);
+const SA = '(sin asignar)';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = n => n.toLocaleString('es-AR'), pc = (a, t) => !t || !a ? '0%' : 100 * a / t < 0.1 ? '<0,1%' : (100 * a / t).toFixed(1).replace('.', ',') + '%';
+const seg = (n, t, color, tip) => n ? `<i style="flex:${n} 1 0;background:${color}" data-tip="${esc(tip)}"></i>` : '';
+const fila = (lb, trk, val) => `<span class="lb" title="${esc(lb)}">${esc(lb)}</span><div class="trk">${trk}</div><span class="val">${val}</span>`;
+
+// estado: barra única segmentada (parte de un todo)
+const EC = {original: 'var(--axis)', editada: 'var(--acc)', agregada: 'var(--n3)', eliminada: 'var(--crit)'};
+const totE = G.estados.reduce((s, [, v]) => s + v, 0);
+document.getElementById('gEstados').innerHTML =
+  `<div class="big">${G.estados.map(([k, v]) => seg(v, totE, EC[k] || 'var(--mut2)', `${k}: ${fmt(v)} (${pc(v, totE)})`)).join('')}</div>` +
+  `<div class="legend">${G.estados.map(([k, v]) => `<span><i style="background:${EC[k] || 'var(--mut2)'}"></i>${esc(k)} <b>${fmt(v)}</b> · ${pc(v, totE)}</span>`).join('')}</div>`;
+
+// avance: cada fila al 100% de su categoría, para comparar % auditado entre categorías
+function avance(el, filas) {
+  document.getElementById(el).innerHTML = filas.map(([k, a, s]) => fila(k,
+    seg(a, 0, 'var(--acc)', `${k}\nauditado: ${fmt(a)} (${pc(a, a + s)})`) + seg(s, 0, 'var(--axis)', `${k}\nsin auditar: ${fmt(s)} (${pc(s, a + s)})`),
+    `<b>${pc(a, a + s)}</b> de ${fmt(a + s)}`)).join('');
+}
+const ordenN = [...G.orden_niveles, SA];
+avance('gAvNivel', ordenN.map(n => G.niveles.find(f => f[0] === n)).filter(Boolean));
+avance('gAvParte', [...G.partes].sort((x, y) => (y[1] + y[2]) - (x[1] + x[2])));
+
+// composición: suma de los dos cruces (auditado + sin auditar) por parte × nivel
+const NC = Object.fromEntries(ordenN.map((n, k) => [n, k < 4 ? `var(--n${k})` : 'var(--nx)']));
+const comp = {};
+for (const c of G.cruces) c.filas.forEach((p, i) => c.cols.forEach((n, j) => {
+  comp[p] ??= {}; comp[p][n] = (comp[p][n] || 0) + c.v[i][j];
+}));
+document.getElementById('legNiv').innerHTML = ordenN.map(n => `<span><i style="background:${NC[n]}"></i>${esc(n)}</span>`).join('');
+document.getElementById('gComp').innerHTML = Object.entries(comp)
+  .map(([p, d]) => [p, d, Object.values(d).reduce((a, b) => a + b, 0)]).sort((x, y) => y[2] - x[2])
+  .map(([p, d, t]) => fila(p || SA, ordenN.map(n => seg(d[n] || 0, t, NC[n], `${p || SA}\n${n}: ${fmt(d[n] || 0)} (${pc(d[n] || 0, t)})`)).join(''), fmt(t))).join('');
+
+// tooltip único
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest('[data-tip]');
+  if (!t) { tip.style.display = 'none'; return; }
+  tip.textContent = t.dataset.tip; tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+});
+</script>
+{% endblock %}

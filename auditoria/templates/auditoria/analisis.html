@@ -1,0 +1,215 @@
+{% extends "auditoria/base.html" %}
+{% block titulo %}{{ img.name }}{% endblock %}
+{% block contenido %}
+<style>
+#ctx{position:relative;display:inline-block;max-width:100%;user-select:none;line-height:0}
+#img{display:block;max-width:100%;max-height:76vh}
+#svg{position:absolute;inset:0;width:100%;height:100%}
+#ctx.draw{cursor:crosshair;outline:2px dashed var(--acc)}
+#tabla tr{cursor:pointer}#tabla tr:hover{background:var(--page)}#tabla tr.sel{outline:2px solid var(--acc);outline-offset:-2px}
+#ctxWrap{display:flex;align-items:center;justify-content:center;background:#000;border-radius:8px;padding:0}
+#tabla select{max-width:150px}#tabla td{white-space:normal}#tabla td:first-child{white-space:nowrap}
+</style>
+<div class="row card" style="margin-bottom:12px;padding:8px 14px">
+  {% if prev %}<a href="{% url 'analisis' proyecto.pk prev %}">← anterior</a>{% endif %}
+  <span class="muted">{{ pos }} / {{ total }}</span>
+  {% if next %}<a href="{% url 'analisis' proyecto.pk next %}">siguiente →</a>{% endif %}
+  <span class="small muted">{{ img.name }} · split: {{ img.split|default:"—" }}</span>
+  <a href="{% url 'galeria' proyecto.pk %}" style="margin-left:auto">← Galería</a>
+</div>
+<div class="row" style="align-items:flex-start;flex-wrap:nowrap;gap:16px">
+  <div class="card" style="flex:1;min-width:0;text-align:center">
+    <div id="ctxWrap"><div id="ctx"><img id="img" src="{{ datos.img.url }}" alt=""><svg id="svg"></svg></div></div>
+    <div class="row" style="justify-content:center;margin-top:8px">
+      <button id="bNuevo">+ Nuevo bbox <kbd>N</kbd></button>
+      <button id="bBorrar">Borrar seleccionado <kbd>Supr</kbd></button>
+      <span class="small muted">arrastrar = mover · esquina inferior derecha = redimensionar · <kbd>Esc</kbd> cancela</span>
+    </div>
+  </div>
+  <div style="width:600px;flex:none">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Imagen</h2>
+        <span>
+          <button id="bAud" class="{% if img.auditada %}on{% endif %}">{% if img.auditada %}✓ auditada{% else %}marcar auditada (todos los bbox){% endif %}</button>
+          <button id="bElim">{% if img.eliminada %}imagen eliminada{% else %}eliminar imagen{% endif %}</button>
+        </span>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>Tags</h2>
+      <div class="row" id="tags" style="margin-top:6px"></div>
+      <div class="row" style="margin-top:6px">
+        <input id="tagNuevo" placeholder="nuevo tag" maxlength="60"><button id="bTagNuevo">crear y asignar</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px;max-height:62vh;overflow:auto">
+      <h2>Bbox ({{ datos.cajas|length }})</h2>
+      <table style="margin-top:6px">
+        <thead><tr><th>estado</th><th>parte</th><th>nivel</th><th>conf</th><th></th><th></th></tr></thead>
+        <tbody id="tabla"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{{ datos|json_script:"datos" }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const D = JSON.parse(document.getElementById('datos').textContent);
+const B = `/proyectos/${D.pk}/api`;
+let cajas = D.cajas, sel = null, modoNuevo = false, arr = null, tmp = null;
+const img = document.getElementById('img'), svg = document.getElementById('svg'), ctx = document.getElementById('ctx');
+const vivas = () => cajas.filter(c => c.estado !== 'eliminada');
+const clamp = (v, a, b) => Math.max(a, Math.min(v, b));
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fallo = e => { alert(e.message); location.reload(); };
+
+function pintarCajas() {
+  svg.setAttribute('viewBox', `0 0 ${D.img.W} ${D.img.H}`);
+  const h = Math.max(D.img.W, D.img.H) * 0.012, s = vivas().find(c => c.label_id === sel);
+  let out = vivas().map(c => `<rect data-id="${c.label_id}" x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}"
+    fill="transparent" stroke="${col(c.damage_level)}" stroke-width="3" vector-effect="non-scaling-stroke"
+    ${c.label_id === sel ? 'stroke-dasharray="6 3"' : ''}/>`).join('');
+  if (s) out += `<rect data-h="1" x="${s.x + s.width - h / 2}" y="${s.y + s.height - h / 2}" width="${h}" height="${h}"
+    fill="#fff" stroke="#000" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  if (tmp) out += `<rect x="${tmp.x}" y="${tmp.y}" width="${tmp.w}" height="${tmp.h}" fill="rgba(57,135,229,.15)"
+    stroke="${getComputedStyle(document.documentElement).getPropertyValue('--acc')}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  svg.innerHTML = out;
+}
+
+function pintarTabla() {
+  document.getElementById('tabla').innerHTML = cajas.map(c => `
+    <tr data-id="${c.label_id}" class="${c.label_id === sel ? 'sel' : ''} ${c.estado === 'eliminada' ? 'muted' : ''}">
+      <td><span class="dot" style="background:${col(c.damage_level)}"></span>${c.estado}
+        ${c.problema ? `<div class="err small">${c.problema}</div>` : ''}</td>
+      <td><select data-campo="part_name"><option value="">—</option>${D.partes.map(p => `<option ${p === c.part_name ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></td>
+      <td><select data-campo="damage_level"><option value="">—</option>${D.niveles.map(n => `<option ${n === c.damage_level ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td>
+      <td class="small">${c.origin_nivel || c.origin_parte || ''}${c.score_nivel != null ? ' ' + c.score_nivel.toFixed(2) : ''}</td>
+      <td><label><input type="checkbox" data-aud ${c.auditada ? 'checked' : ''}> aud</label></td>
+      <td>${c.estado === 'eliminada' ? '<button data-acc="restaurar">restaurar</button>' : '<button data-acc="borrar">borrar</button>'}</td>
+    </tr>`).join('');
+  document.getElementById('bBorrar').disabled = !sel;
+}
+
+function refrescar() { pintarCajas(); pintarTabla(); }
+const pt = e => { const r = img.getBoundingClientRect(); return [(e.clientX - r.left) * D.img.W / r.width, (e.clientY - r.top) * D.img.H / r.height]; };
+
+svg.addEventListener('mousedown', e => {
+  const t = e.target, p = pt(e);
+  if (t.dataset.h) arr = {tipo: 'redim', c: cajas.find(c => c.label_id === sel), a: p};
+  else if (t.dataset.id) { sel = t.dataset.id; arr = {tipo: 'mover', c: cajas.find(c => c.label_id === sel), a: p}; }
+  else if (modoNuevo) arr = {tipo: 'nuevo', a: p, b: p};
+  else { sel = null; refrescar(); return; }
+  if (arr.c) arr.o = {...arr.c};
+  e.preventDefault(); refrescar();
+});
+
+window.addEventListener('mousemove', e => {
+  if (!arr) return;
+  const p = pt(e), dx = p[0] - arr.a[0], dy = p[1] - arr.a[1];
+  if (arr.tipo === 'mover') {
+    arr.c.x = clamp(arr.o.x + dx, 0, D.img.W - arr.c.width); arr.c.y = clamp(arr.o.y + dy, 0, D.img.H - arr.c.height);
+  } else if (arr.tipo === 'redim') {
+    arr.c.width = clamp(arr.o.width + dx, 5, D.img.W - arr.c.x); arr.c.height = clamp(arr.o.height + dy, 5, D.img.H - arr.c.y);
+  } else arr.b = p;
+  if (arr.tipo === 'nuevo') tmp = {x: Math.min(arr.a[0], arr.b[0]), y: Math.min(arr.a[1], arr.b[1]),
+                                   w: Math.abs(arr.a[0] - arr.b[0]), h: Math.abs(arr.a[1] - arr.b[1])};
+  pintarCajas();
+});
+
+window.addEventListener('mouseup', async () => {
+  if (!arr) return;
+  const d = arr; arr = null;
+  try {
+    if (d.tipo === 'mover' || d.tipo === 'redim') {
+      const c = d.c;
+      if (c.x !== d.o.x || c.y !== d.o.y || c.width !== d.o.width || c.height !== d.o.height)
+        Object.assign(c, await api(`${B}/bbox/${c.label_id}`, 'PATCH', {x: c.x, y: c.y, width: c.width, height: c.height}));
+    } else if (d.tipo === 'nuevo') {
+      modoNuevo = false; ctx.classList.remove('draw');
+      const t = tmp; tmp = null;
+      if (t && t.w >= 5 && t.h >= 5) {
+        const id = await api(`${B}/bbox`, 'POST', {image_name: D.img.name, part_name: '', damage_level: '', x: t.x, y: t.y, width: t.w, height: t.h});
+        cajas.push(id); sel = id.label_id;
+      }
+    }
+  } catch (e) { return fallo(e); }
+  refrescar();
+});
+
+document.getElementById('tabla').addEventListener('click', async e => {
+  const tr = e.target.closest('tr'); if (!tr) return;
+  const c = cajas.find(x => x.label_id === tr.dataset.id); if (!c) return;
+  try {
+    if (e.target.dataset.acc) {
+      const acc = e.target.dataset.acc;
+      Object.assign(c, await api(`${B}/bbox/${c.label_id}/${acc === 'borrar' ? 'borrar' : 'restaurar'}`));
+      if (acc === 'borrar' && sel === c.label_id) sel = null;
+    } else if (!e.target.closest('select,input,button')) sel = c.label_id;
+  } catch (err) { return fallo(err); }
+  refrescar();
+});
+document.getElementById('tabla').addEventListener('change', async e => {
+  const tr = e.target.closest('tr'), c = cajas.find(x => x.label_id === tr.dataset.id);
+  try {
+    if (e.target.dataset.campo) {
+      const campo = e.target.dataset.campo;
+      Object.assign(c, await api(`${B}/bbox/${c.label_id}`, 'PATCH', {[campo]: e.target.value}));
+    } else if ('aud' in e.target.dataset) {
+      Object.assign(c, await api(`${B}/bbox/${c.label_id}/auditar`, 'POST', {valor: e.target.checked}));
+    }
+  } catch (err) { return fallo(err); }
+  refrescar();
+});
+
+document.getElementById('bNuevo').onclick = () => { modoNuevo = true; sel = null; ctx.classList.add('draw'); refrescar(); };
+document.getElementById('bBorrar').onclick = async () => {
+  if (!sel) return;
+  try { Object.assign(cajas.find(c => c.label_id === sel), await api(`${B}/bbox/${sel}/borrar`)); sel = null; } catch (e) { return fallo(e); }
+  refrescar();
+};
+document.getElementById('bAud').onclick = async () => {
+  try { await api(`${B}/imagen/${encodeURIComponent(D.img.name)}/auditar`, 'POST', {valor: !D.img.auditada}); location.reload(); } catch (e) { fallo(e); }
+};
+document.getElementById('bElim').onclick = async () => {
+  if (!confirm('¿Marcar la imagen como eliminada? (borrado lógico, se puede deshacer desde la galería)')) return;
+  try { await api(`${B}/imagen/${encodeURIComponent(D.img.name)}/eliminar`, 'POST', {valor: !D.img.eliminada}); location.reload(); } catch (e) { fallo(e); }
+};
+
+const tagsEl = document.getElementById('tags');
+function pintarTags() {
+  tagsEl.innerHTML = D.tags.map(t => `<button data-tag="${t.id}" class="${D.asignados.includes(t.id) ? 'on' : ''}">${esc(t.nombre)}</button>`).join('')
+    || '<span class="muted small">sin tags todavía</span>';
+}
+async function alternarTag(id, on) {
+  await api(`${B}/imagen/${encodeURIComponent(D.img.name)}/tag`, 'POST', {tag_id: id, on});
+  D.asignados = on ? [...new Set([...D.asignados, id])] : D.asignados.filter(x => x !== id);
+  pintarTags();
+}
+tagsEl.addEventListener('click', e => {
+  const id = +e.target.dataset.tag; if (!id) return;
+  alternarTag(id, !D.asignados.includes(id)).catch(fallo);
+});
+document.getElementById('bTagNuevo').onclick = async () => {
+  const nombre = document.getElementById('tagNuevo').value.trim(); if (!nombre) return;
+  try {
+    const t = await api(`/proyectos/${D.pk}/api/tags`, 'POST', {nombre});
+    if (!D.tags.some(x => x.id === t.id)) D.tags.push(t);
+    await alternarTag(t.id, true); document.getElementById('tagNuevo').value = '';
+  } catch (e) { fallo(e); }
+};
+
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'Escape') { modoNuevo = false; tmp = null; ctx.classList.remove('draw'); refrescar(); }
+  else if (e.key === 'n' || e.key === 'N') document.getElementById('bNuevo').click();
+  else if ((e.key === 'Delete') && sel) document.getElementById('bBorrar').click();
+  else if (e.key === 'ArrowLeft' && {{ prev|yesno:"true,false" }}) location.href = "{% if prev %}{% url 'analisis' proyecto.pk prev %}{% endif %}";
+  else if (e.key === 'ArrowRight' && {{ next|yesno:"true,false" }}) location.href = "{% if next %}{% url 'analisis' proyecto.pk next %}{% endif %}";
+});
+
+pintarTags(); refrescar();
+</script>
+{% endblock %}

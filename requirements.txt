@@ -1,0 +1,5 @@
+django
+pandas
+pillow
+pytest
+pytest-django

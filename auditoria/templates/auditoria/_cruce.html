@@ -1,0 +1,6 @@
+{% if t.rows %}
+<table class="num">
+  <tr><th></th>{% for c in t.cols %}<th>{{ c }}</th>{% endfor %}</tr>
+  {% for f, vals in t.rows %}<tr><td>{{ f }}</td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+{% else %}<p class="muted small">—</p>{% endif %}

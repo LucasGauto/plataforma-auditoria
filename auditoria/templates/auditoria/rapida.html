@@ -1,0 +1,175 @@
+{% extends "auditoria/base.html" %}
+{% block titulo %}Evaluación rápida{% endblock %}
+{% block contenido %}
+{{ niveles|json_script:"niv" }}
+<style>
+#panel{height:calc(100vh - 150px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#visor{position:relative;flex:1;width:100%;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--grid);border-radius:10px;overflow:hidden}
+#crop{width:100%;height:100%;object-fit:contain}
+#zoom{position:absolute;inset:0;background-repeat:no-repeat}
+#cajaZ{position:absolute;border:3px solid;pointer-events:none}
+.chip{display:inline-block;padding:2px 10px;border-radius:999px;color:#fff;font-weight:600}
+.acts{justify-content:center;gap:12px}.acts .small{font-size:14px;padding:8px 12px}
+#bNo{color:var(--bad)}#bOk{color:var(--ok)}
+#pick{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#pick button{font-size:16px;padding:8px 14px;border-width:2px}
+#pick button.sel{outline:3px solid var(--acc);outline-offset:2px}
+.acts button{font-size:16px;padding:8px 16px}
+</style>
+<div id="panel">
+  <div class="row" style="width:100%;justify-content:space-between">
+    <span id="prog" class="muted"></span>
+    <span class="small muted"><kbd>1</kbd>–<kbd>{{ niveles|length }}</kbd> nivel · <kbd>→</kbd> aceptar · <kbd>←</kbd> corregir · <kbd>D</kbd> descartar bbox · <kbd>S</kbd> saltar · <kbd>R</kbd> abrir análisis · <kbd>Ctrl+Z</kbd> deshacer</span>
+    <a href="{% url 'galeria' proyecto.pk %}">← Galería</a>
+  </div>
+  <div id="visor">
+    <img id="crop" alt="" style="display:none">
+    <div id="zoom" style="display:none"><div id="cajaZ"></div></div>
+    <div id="fin" class="muted" style="display:none;font-size:18px"></div>
+  </div>
+  <div id="info" style="font-size:18px;text-align:center"></div>
+  <div id="pick" style="display:none"></div>
+  <div class="row acts">
+    <button id="bDel" class="small">🗑 Descartar bbox <kbd>D</kbd></button>
+    <button id="bNo">✗ Incorrecto <kbd>←</kbd></button>
+    <button id="bOk">✓ Correcto <kbd>→</kbd></button>
+    <button id="bSkip" class="small">⏭ Saltar <kbd>S</kbd></button>
+    <button id="bUndo" class="small" disabled>↶ Deshacer</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PK = {{ proyecto.pk }}, MODO = "{{ modo }}", NIV = JSON.parse(document.getElementById('niv').textContent), QS = "{{ qs|escapejs }}";
+const $ = s => document.querySelector(s);
+let items = [], total = 0, i = 0, cargando = null, UNDO = [], pick = -1, busy = false;
+
+async function cargar(desde) {
+  if (cargando) return cargando;
+  cargando = api(`/proyectos/${PK}/api/cola?${QS}&offset=${desde}&limit=300`, 'GET').then(r => {
+    items.push(...r.items); total = r.total; cargando = null;
+  });
+  return cargando;
+}
+
+function pintar() {
+  const fin = i >= total;
+  $('#visor').style.display = $('#info').style.display = $('#bDel').parentElement.style.display = fin ? 'none' : '';
+  $('#fin').style.display = fin ? 'block' : 'none';
+  if (fin) { $('#fin').textContent = total ? '✓ No quedan bbox en esta cola.' : 'No hay bbox con estos filtros.'; $('#prog').textContent = ''; return; }
+  const it = items[i];
+  if (!it) return;  // todavía cargando
+  $('#prog').textContent = `${i + 1} de ${total} · ${it.image_name}`;
+  const nivel = it.damage_level || null;
+  $('#info').innerHTML = `${it.part_name || '<span class="muted">sin parte</span>'} · ` +
+    `<span class="chip" style="background:${col(nivel)}">${nivel || 'revisar'}</span>` +
+    `<div class="small muted">${it.origin_nivel || it.origin_parte || ''}${it.score_nivel != null ? ' · conf ' + it.score_nivel.toFixed(2) : ''}` +
+    `${it.auditada ? ' · ya auditada' : ''}</div>`;
+  if (MODO === 'deteccion') mostrarZoom(it); else mostrarCrop(it);
+  $('#pick').style.display = pick >= 0 ? 'flex' : 'none';
+  $('#pick').innerHTML = NIV.map((n, k) => `<button data-k="${k}" class="${k === pick ? 'sel' : ''}" style="border-color:${col(n)}">${k + 1} · ${n}</button>`).join('');
+  $('#bUndo').disabled = !UNDO.length;
+  $('.acts').style.visibility = pick >= 0 ? 'hidden' : '';
+}
+
+function mostrarCrop(it) {
+  $('#zoom').style.display = 'none'; $('#crop').style.display = '';
+  $('#crop').src = it.crop;
+}
+
+function mostrarZoom(it) {  // solo detección: imagen completa con zoom sobre el bbox
+  $('#crop').style.display = 'none'; const z = $('#zoom'); z.style.display = '';
+  const pw = $('#visor').clientWidth, ph = $('#visor').clientHeight;
+  const s = Math.min(pw / (it.width * 1.8), ph / (it.height * 1.8));
+  const cx = it.x + it.width / 2, cy = it.y + it.height / 2;
+  z.style.backgroundImage = `url("${it.full}")`;
+  z.style.backgroundSize = `${it.img_w * s}px ${it.img_h * s}px`;
+  z.style.backgroundPosition = `${pw / 2 - cx * s}px ${ph / 2 - cy * s}px`;
+  const c = $('#cajaZ'); c.style.borderColor = col(it.damage_level);
+  c.style.left = `${pw / 2 + (it.x - cx) * s}px`; c.style.top = `${ph / 2 + (it.y - cy) * s}px`;
+  c.style.width = `${it.width * s}px`; c.style.height = `${it.height * s}px`;
+}
+
+async function avanzar() {
+  i++; pick = -1;
+  if (items.length - i < 10 && items.length < total) await cargar(items.length);
+  pintar();
+}
+
+// Decide un nivel: corrige si hace falta, audita y avanza. Guarda el estado previo para deshacer.
+async function decidir(nivel) {
+  const it = items[i];
+  if (!it || !nivel || busy) return;
+  busy = true;
+  try {
+    const prev = {damage_level: it.damage_level || "", auditada: it.auditada};
+    if (nivel !== (it.damage_level || "")) Object.assign(it, await api(`/proyectos/${PK}/api/bbox/${it.label_id}`, 'PATCH', {damage_level: nivel}));
+    if (!it.auditada) Object.assign(it, await api(`/proyectos/${PK}/api/bbox/${it.label_id}/auditar`, 'POST', {valor: true}));
+    UNDO.push({tipo: 'dano', i, it, prev});
+    await avanzar();
+  } catch (e) { alert(e.message); } finally { busy = false; }
+}
+
+async function descartar() {
+  const it = items[i];
+  if (!it || busy) return;
+  busy = true;
+  try {
+    Object.assign(it, await api(`/proyectos/${PK}/api/bbox/${it.label_id}/borrar`));
+    UNDO.push({tipo: 'del', i, it});
+    await avanzar();
+  } catch (e) { alert(e.message); } finally { busy = false; }
+}
+
+async function deshacer() {
+  if (!UNDO.length || busy) return;
+  busy = true;
+  try {
+    const u = UNDO.pop(), it = u.it;
+    if (u.tipo === 'del') Object.assign(it, await api(`/proyectos/${PK}/api/bbox/${it.label_id}/restaurar`));
+    else {
+      if ((it.damage_level || "") !== u.prev.damage_level)
+        Object.assign(it, await api(`/proyectos/${PK}/api/bbox/${it.label_id}`, 'PATCH', {damage_level: u.prev.damage_level}));
+      if (it.auditada !== u.prev.auditada)
+        Object.assign(it, await api(`/proyectos/${PK}/api/bbox/${it.label_id}/auditar`, 'POST', {valor: u.prev.auditada}));
+    }
+    i = u.i; pick = -1; pintar();
+  } catch (e) { alert(e.message); } finally { busy = false; }
+}
+
+const aceptar = () => { const it = items[i]; if (!it) return; it.damage_level ? decidir(it.damage_level) : abrirPick(); };
+const abrirPick = () => { const it = items[i]; if (!it) return; pick = Math.max(0, NIV.indexOf(it.damage_level || "")); pintar(); };
+
+$('#bOk').onclick = aceptar;
+$('#bNo').onclick = abrirPick;
+$('#bDel').onclick = descartar;
+$('#bSkip').onclick = () => { if (items[i]) avanzar(); };
+$('#bUndo').onclick = deshacer;
+$('#pick').onclick = e => { const b = e.target.closest('button'); if (b) decidir(NIV[+b.dataset.k]); };
+
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey && k === 'z') || e.key === 'Backspace') { e.preventDefault(); return deshacer(); }
+  if (pick >= 0) {  // selector de nivel abierto
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') pick = (pick + NIV.length - 1) % NIV.length;
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') pick = (pick + 1) % NIV.length;
+    else if (/^[1-9]$/.test(e.key) && +e.key <= NIV.length) return decidir(NIV[+e.key - 1]);
+    else if (e.key === 'Enter') return decidir(NIV[pick]);
+    else if (e.key === 'Escape') pick = -1;
+    else return;
+    e.preventDefault(); return pintar();
+  }
+  if (/^[1-9]$/.test(e.key) && +e.key <= NIV.length) decidir(NIV[+e.key - 1]);
+  else if (e.key === 'ArrowRight') { e.preventDefault(); aceptar(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); abrirPick(); }
+  else if (k === 'd' || e.key === 'Delete') descartar();
+  else if (k === 's') { if (items[i]) avanzar(); }
+  else if (k === 'r' && items[i]) window.open(`/proyectos/${PK}/imagen/${encodeURIComponent(items[i].image_name)}/`, '_blank');
+});
+
+window.addEventListener('resize', () => { if (items[i] && MODO === 'deteccion') mostrarZoom(items[i]); });
+cargar(0).then(pintar).catch(e => { $('#fin').style.display = 'block'; $('#fin').textContent = e.message; });
+</script>
+{% endblock %}

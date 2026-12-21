@@ -1,0 +1,30 @@
+{% extends "auditoria/base.html" %}
+{% block titulo %}Proyectos{% endblock %}
+{% block contenido %}
+<style>form input:not([type=checkbox]),form select{width:100%}form label{display:block;color:var(--ink2);font-size:12px}</style>
+<div class="row" style="align-items:flex-start;gap:16px">
+  <section class="card" style="flex:2;min-width:420px">
+    <h2>Proyectos</h2>
+    <table>
+      <tr><th>Nombre</th><th>Modo</th><th>Imágenes</th><th>Creado</th></tr>
+      {% for p in proyectos %}
+      <tr><td><a href="{% url 'galeria' p.pk %}"><b>{{ p.nombre }}</b></a></td><td><span class="badge">{{ p.modo }}</span></td><td class="small muted">{{ p.ruta_imagenes }}</td><td class="small muted">{{ p.creado|date:"Y-m-d H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="muted">Todavía no hay proyectos.</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+  <section class="card" style="flex:1;min-width:340px">
+    <h2>Nuevo proyecto</h2>
+    <p class="muted small">Carpeta de imágenes (con subcarpetas 01, 02…) y carpeta de etiquetas Label Studio (JSON sin extensión). Las etiquetas originales no se modifican.</p>
+    <form method="post">{% csrf_token %}
+      {% if form.non_field_errors %}<p class="err">{{ form.non_field_errors }}</p>{% endif %}
+      <div style="display:grid;gap:10px">
+        {% for campo in form %}
+          <label>{{ campo.label }}{{ campo }}{% for e in campo.errors %}<span class="err small">{{ e }}</span>{% endfor %}</label>
+        {% endfor %}
+        <div><button type="submit" class="pri">Crear e importar</button></div>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

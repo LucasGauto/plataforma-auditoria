@@ -1,0 +1,45 @@
+{% extends "auditoria/base.html" %}
+{% block titulo %}{{ proyecto.nombre }}{% endblock %}
+{% block contenido %}
+<form method="get" class="card fbar" style="margin-bottom:12px">
+  <details class="dd"><summary>Parte{% if fb.partes %} · {{ fb.partes|length }}{% endif %} ▾</summary><div class="menu">
+    {% for x in partes %}<label><input type="checkbox" name="parte" value="{{ x }}" {% if x in fb.partes %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
+  <details class="dd"><summary>Nivel de daño{% if fb.niveles %} · {{ fb.niveles|length }}{% endif %} ▾</summary><div class="menu">
+    {% for x in niveles %}<label><input type="checkbox" name="nivel" value="{{ x }}" {% if x in fb.niveles %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
+  <details class="dd"><summary>Origen{% if fb.origen %} · {{ fb.origen|length }}{% endif %} ▾</summary><div class="menu">
+    {% for x in origenes %}<label><input type="checkbox" name="origen" value="{{ x }}" {% if x in fb.origen %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
+  <details class="dd"><summary>Estado bbox{% if fb.estados %} · {{ fb.estados|length }}{% endif %} ▾</summary><div class="menu">
+    {% for x in estados %}<label><input type="checkbox" name="estado" value="{{ x }}" {% if x in fb.estados %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
+  <details class="dd"><summary>Split{% if split_sel %} · {{ split_sel|length }}{% endif %} ▾</summary><div class="menu">
+    {% for x in splits %}<label><input type="checkbox" name="split" value="{{ x }}" {% if x in split_sel %}checked{% endif %}>{{ x }}</label>{% empty %}<span class="muted small">(sin split)</span>{% endfor %}</div></details>
+  <label class="grp"><span>Confianza ≥</span><input name="conf_min" type="number" step="0.05" min="0" max="1" value="{{ g.conf_min }}" style="width:70px"></label>
+  <label class="grp"><span>Bbox auditado</span><select name="auditada"><option value="">—</option><option value="si" {% if g.auditada == "si" %}selected{% endif %}>sí</option><option value="no" {% if g.auditada == "no" %}selected{% endif %}>no</option></select></label>
+  <label class="grp"><span>Imagen auditada</span><select name="img_auditada"><option value="">—</option><option value="si" {% if g.img_auditada == "si" %}selected{% endif %}>sí</option><option value="no" {% if g.img_auditada == "no" %}selected{% endif %}>no</option></select></label>
+  <label class="grp"><span>Tag</span><select name="tag"><option value="">—</option>{% for t in tags_all %}<option value="{{ t.id }}" {% if g.tag == t.id|stringformat:"s" %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>
+  <label class="grp"><input type="checkbox" name="ver_eliminadas" value="1" {% if g.ver_eliminadas %}checked{% endif %}><span>ver eliminadas</span></label>
+  <span class="row" style="margin-left:auto"><a href="{% url 'galeria' proyecto.pk %}" class="small">limpiar</a><button type="submit" class="pri">Filtrar</button></span>
+</form>
+<div class="row" style="margin-bottom:12px">
+  <h2 style="margin:0">{{ total }} imágenes</h2>
+  <a href="{% url 'rapida' proyecto.pk %}?{{ qs }}">▶ Evaluación rápida con estos filtros</a>
+</div>
+<div class="grid">
+  {% for it in items %}
+  <a class="thumb card{% if it.auditada %} aud{% endif %}{% if it.eliminada %} del{% endif %}" href="{% url 'analisis' proyecto.pk it.name %}">
+    <img src="{{ it.url }}" loading="lazy" alt="">
+    <div class="small" style="margin-top:6px">
+      <span class="muted">{{ it.n }} bbox</span>
+      {% if it.auditada %}<span class="badge aud">auditada</span>{% endif %}
+      {% if it.eliminada %}<span class="badge del">eliminada</span>{% endif %}
+      {% for t in it.tags %}<span class="badge">{{ t }}</span>{% endfor %}
+    </div>
+  </a>
+  {% empty %}<p class="muted">Ninguna imagen con estos filtros.</p>
+  {% endfor %}
+</div>
+<div class="row" style="margin-top:16px;justify-content:center">
+  {% if pag.has_previous %}<a href="?{{ qs }}&pagina={{ pag.previous_page_number }}">← anterior</a>{% endif %}
+  <span class="muted">página {{ pag.number }} de {{ pag.paginator.num_pages }}</span>
+  {% if pag.has_next %}<a href="?{{ qs }}&pagina={{ pag.next_page_number }}">siguiente →</a>{% endif %}
+</div>
+{% endblock %}
