@@ -14,9 +14,9 @@ from PIL import Image
 from . import importar as imp
 
 TEXTO = ["label_id", "image_name", "image_path", "ls_result_id", "part_name", "damage_level", "origin_nivel",
-         "origin_parte", "split", "estado", "problema", "ls_original"]
+         "origin_parte", "split", "estado", "problema", "ls_original", "revisor"]
 TEXTO_IMG = ["image_name", "image_path", "split"]
-EDITABLES = {"part_name", "damage_level", "x", "y", "width", "height"}
+EDITABLES = {"part_name", "damage_level", "x", "y", "width", "height", "revisor"}
 
 
 def escribir_csv(df: pd.DataFrame, p: Path):
@@ -27,6 +27,8 @@ def escribir_csv(df: pd.DataFrame, p: Path):
 
 def leer_csv(p: Path) -> pd.DataFrame:
     df = pd.read_csv(p, encoding="utf-8", dtype={c: str for c in TEXTO + TEXTO_IMG}, keep_default_na=True)
+    if "image_path" in df and "label_id" in df and "revisor" not in df:  # CSV previos a la columna revisor
+        df["revisor"] = ""
     for c in TEXTO + TEXTO_IMG:
         if c in df:
             df[c] = df[c].fillna("")
@@ -104,7 +106,7 @@ class Almacen:
             if self.L.at[i, "estado"] == "eliminada":
                 raise ValueError("bbox eliminado: restaurarlo antes de editar")
             for k, v in cambios.items():
-                self.L.at[i, k] = ("" if v is None else v) if k in ("part_name", "damage_level") else float(v)
+                self.L.at[i, k] = ("" if v is None else v) if k in ("part_name", "damage_level", "revisor") else float(v)
             r = self.L.loc[i]
             self.L.at[i, "estado"] = _estado(r)
             self.L.at[i, "problema"] = _problema(r.part_name, r.damage_level)
@@ -122,7 +124,7 @@ class Almacen:
                         ls_task_id=img.ls_task_id, ls_result_id="", x=x, y=y, width=w, height=h, img_w=W, img_h=H,
                         part_name=part_name or "", damage_level=damage_level or "", score_nivel=None,
                         score_parte=None, origin_nivel="", origin_parte="", split=img.split, estado="agregada",
-                        auditada=False, problema=_problema(part_name, damage_level), ls_original="")
+                        auditada=False, problema=_problema(part_name, damage_level), ls_original="", revisor="")
             self.L = pd.concat([self.L, pd.DataFrame([fila])], ignore_index=True)
             self._marcar()
             return fila["label_id"]
@@ -173,6 +175,8 @@ class Almacen:
                 m &= L.damage_level.isin(f["niveles"])
             if f.get("origen"):
                 m &= L.origin_nivel.isin(f["origen"]) | L.origin_parte.isin(f["origen"])
+            if f.get("revisores"):
+                m &= L.revisor.isin(f["revisores"])
             if f.get("estados"):
                 m &= L.estado.isin(f["estados"])
             if f.get("split"):

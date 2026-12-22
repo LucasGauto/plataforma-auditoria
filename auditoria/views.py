@@ -18,9 +18,10 @@ from .models import ImagenTag, Proyecto, Tag
 
 ORIGENES = ["prediction", "prediction-changed", "manual"]
 ESTADOS = ["original", "editada", "agregada", "eliminada"]
+REVISORES = ["claude", "claude-cambio", "claude-dudoso"]  # bbox revisados por Claude: confirmó / cambió nivel / dudoso
 COLS_BBOX = ["label_id", "image_name", "image_path", "part_name", "damage_level", "x", "y", "width", "height",
              "img_w", "img_h", "estado", "auditada", "origin_nivel", "origin_parte", "score_nivel", "score_parte",
-             "problema", "split"]
+             "problema", "split", "revisor"]
 
 
 # --- helpers ----------------------------------------------------------------------------------------
@@ -69,7 +70,8 @@ def api_seguro(fn):
 def filtros_bbox(g) -> dict:
     "Filtros a nivel bbox (parte, nivel, origen, estado, confianza, auditada). Vacío = sin filtro."
     f = {}
-    for clave, param in (("partes", "parte"), ("niveles", "nivel"), ("origen", "origen"), ("estados", "estado")):
+    for clave, param in (("partes", "parte"), ("niveles", "nivel"), ("origen", "origen"), ("estados", "estado"),
+                         ("revisores", "revisor")):
         v = [x for x in g.getlist(param) if x]
         if v:
             f[clave] = v
@@ -121,8 +123,22 @@ def proyectos(request):
     return render(request, "auditoria/proyectos.html", {"form": form, "proyectos": Proyecto.objects.all()})
 
 
+def _filtros_persistentes(request, pk):
+    "Filtros viajan entre pestañas: se guardan en sesión y se restauran al entrar sin parámetros. ?limpiar=1 los borra."
+    k = f"filtros_{pk}"
+    if "limpiar" in request.GET:
+        request.session.pop(k, None)
+        return redirect(request.path)
+    if request.GET:
+        request.session[k] = request.GET.urlencode()
+    elif request.session.get(k):
+        return redirect(f"{request.path}?{request.session[k]}")
+
+
 def galeria(request, pk):
     p, alm = _ctx(pk)
+    if r := _filtros_persistentes(request, pk):
+        return r
     g = request.GET
     fb = filtros_bbox(g)
     cnt = alm.bboxes(fb or None).groupby("image_name").size()
@@ -150,7 +166,7 @@ def galeria(request, pk):
     splits = sorted(s for s in alm.imagenes().split.unique() if s)
     return render(request, "auditoria/galeria.html", {
         "proyecto": p, "items": items, "pag": pag, "total": len(imgs), "fb": fb, "g": g,
-        "partes": PARTES, "niveles": NIVELES, "origenes": ORIGENES, "estados": ESTADOS,
+        "partes": PARTES, "niveles": NIVELES, "origenes": ORIGENES, "estados": ESTADOS, "revisores": REVISORES,
         "splits": splits, "split_sel": g.getlist("split"), "tags_all": Tag.objects.all(),
         "qs": g.urlencode()})
 
@@ -233,6 +249,8 @@ def crop(request, pk, label_id):
 
 def rapida(request, pk):
     p, _ = _ctx(pk)
+    if r := _filtros_persistentes(request, pk):
+        return r
     return render(request, "auditoria/rapida.html", {
         "proyecto": p, "modo": p.modo, "niveles": NIVELES, "partes": PARTES, "qs": request.GET.urlencode()})
 
@@ -265,7 +283,8 @@ def api_bbox(request, pk, label_id):
     c = _cuerpo(request)
     _validar_clase(c, "part_name", PARTES)
     _validar_clase(c, "damage_level", NIVELES)
-    cambios = {k: c[k] for k in ("part_name", "damage_level", "x", "y", "width", "height") if k in c}
+    _validar_clase(c, "revisor", REVISORES)
+    cambios = {k: c[k] for k in ("part_name", "damage_level", "x", "y", "width", "height", "revisor") if k in c}
     alm.editar_bbox(label_id, cambios)
     return JsonResponse(alm.fila(label_id))
 
