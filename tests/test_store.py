@@ -73,13 +73,23 @@ def test_vistas_basicas(proyecto, client):
     assert client.get(f"/proyectos/{pk}/").status_code == 200
     assert client.get(f"/proyectos/{pk}/?parte=Capot&nivel=daño+leve").status_code == 200
     assert client.get(f"/proyectos/{pk}/imagen/001bda69-6b65-46ba-9d80-f1418d99ef8c.jpg/").status_code == 200
-    assert client.get(f"/proyectos/{pk}/rapida/").status_code == 200
+    assert client.get(f"/proyectos/{pk}/rapida/", follow=True).status_code == 200
     assert client.get(f"/proyectos/{pk}/overview/").status_code == 200
     assert client.get(f"/proyectos/{pk}/exportar/").status_code == 200
     r = client.get(f"/proyectos/{pk}/api/cola?limit=5")
     items = json.loads(r.content)["items"]
     assert len(items) == 5 and items[0]["crop"]
     assert client.get(items[0]["crop"]).headers["Content-Type"] == "image/jpeg"
+
+
+def test_filtros_persisten_entre_pestanas(proyecto, client):
+    u = f"/proyectos/{proyecto.pk}/"
+    client.get(u + "?parte=Capot&nivel=daño+leve")
+    q = "parte=Capot&nivel=da%C3%B1o+leve"
+    assert client.get(u).headers["Location"] == f"{u}?{q}"
+    assert client.get(u + "rapida/").headers["Location"] == f"{u}rapida/?{q}"
+    assert client.get(u + "?limpiar=1").headers["Location"] == u
+    assert client.get(u).status_code == 200
 
 
 def test_api_edicion_y_validacion(proyecto, client):
@@ -92,3 +102,13 @@ def test_api_edicion_y_validacion(proyecto, client):
     r = client.post(f"/proyectos/{pk}/api/bbox/14303_415db7a91a/auditar", json.dumps({"valor": True}),
                     content_type="application/json")
     assert json.loads(r.content)["auditada"] is True
+
+
+def test_revisor_editable_y_filtrable(proyecto, client):
+    url = f"/proyectos/{proyecto.pk}/api/bbox/14303_415db7a91a"
+    r = client.generic("PATCH", url, json.dumps({"revisor": "claude-cambio"}), content_type="application/json")
+    assert r.status_code == 200 and json.loads(r.content)["revisor"] == "claude-cambio"
+    assert client.generic("PATCH", url, json.dumps({"revisor": "otro"}), content_type="application/json").status_code == 400
+    alm = store.almacen(proyecto)
+    assert list(alm.bboxes({"revisores": ["claude-cambio"]}).label_id) == ["14303_415db7a91a"]
+    assert client.get(f"/proyectos/{proyecto.pk}/?revisor=claude-cambio").status_code == 200

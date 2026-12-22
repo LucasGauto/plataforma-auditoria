@@ -10,6 +10,8 @@
     {% for x in origenes %}<label><input type="checkbox" name="origen" value="{{ x }}" {% if x in fb.origen %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
   <details class="dd"><summary>Estado bbox{% if fb.estados %} · {{ fb.estados|length }}{% endif %} ▾</summary><div class="menu">
     {% for x in estados %}<label><input type="checkbox" name="estado" value="{{ x }}" {% if x in fb.estados %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
+  <details class="dd"><summary>Revisor{% if fb.revisores %} · {{ fb.revisores|length }}{% endif %} ▾</summary><div class="menu">
+    {% for x in revisores %}<label><input type="checkbox" name="revisor" value="{{ x }}" {% if x in fb.revisores %}checked{% endif %}>{{ x }}</label>{% endfor %}</div></details>
   <details class="dd"><summary>Split{% if split_sel %} · {{ split_sel|length }}{% endif %} ▾</summary><div class="menu">
     {% for x in splits %}<label><input type="checkbox" name="split" value="{{ x }}" {% if x in split_sel %}checked{% endif %}>{{ x }}</label>{% empty %}<span class="muted small">(sin split)</span>{% endfor %}</div></details>
   <label class="grp"><span>Confianza ≥</span><input name="conf_min" type="number" step="0.05" min="0" max="1" value="{{ g.conf_min }}" style="width:70px"></label>
@@ -17,7 +19,7 @@
   <label class="grp"><span>Imagen auditada</span><select name="img_auditada"><option value="">—</option><option value="si" {% if g.img_auditada == "si" %}selected{% endif %}>sí</option><option value="no" {% if g.img_auditada == "no" %}selected{% endif %}>no</option></select></label>
   <label class="grp"><span>Tag</span><select name="tag"><option value="">—</option>{% for t in tags_all %}<option value="{{ t.id }}" {% if g.tag == t.id|stringformat:"s" %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></label>
   <label class="grp"><input type="checkbox" name="ver_eliminadas" value="1" {% if g.ver_eliminadas %}checked{% endif %}><span>ver eliminadas</span></label>
-  <span class="row" style="margin-left:auto"><a href="{% url 'galeria' proyecto.pk %}" class="small">limpiar</a><button type="submit" class="pri">Filtrar</button></span>
+  <span class="row" style="margin-left:auto"><a href="{% url 'galeria' proyecto.pk %}?limpiar=1" class="small">limpiar</a><button type="submit" class="pri">Filtrar</button></span>
 </form>
 <div class="row" style="margin-bottom:12px">
   <h2 style="margin:0">{{ total }} imágenes</h2>
